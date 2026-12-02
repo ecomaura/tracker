@@ -87,6 +87,9 @@ details{margin:14px 0}summary{cursor:pointer;font-weight:500;padding:8px 0}
 .wkchart .sw{display:inline-block;width:12px;height:12px;border-radius:3px;background:var(--acc)}.wkchart .sw.b2{background:var(--pos)}.wkchart .sw.gl{background:none;height:0;border-top:2px dashed var(--warn);border-radius:0;width:16px}
 .pdamt{font-weight:700;font-size:18px;color:var(--warn);white-space:nowrap}
 .pbar{height:8px;border-radius:99px;background:var(--line);overflow:hidden;margin:10px 0 4px}.pbar i{display:block;height:100%;background:var(--pos);border-radius:99px}
+.monbar{display:inline-flex;align-items:center;gap:6px;margin-left:4px;vertical-align:middle}
+.monbar label{font-size:12.5px;color:var(--mute)}
+.monbar select{width:auto;min-height:32px;padding:3px 8px;border-radius:99px;background:var(--card);font-size:13.5px;font-weight:500;cursor:pointer}
 /* compact client headers only show on desktop */
 .chead{display:none}
 @media (min-width:600px) and (max-width:899px){
@@ -232,23 +235,31 @@ function dueSection(){var d=dueList();if(!d.length)return '<div class="card"><di
 var rest=d.slice(2);
 return '<div class="card"><div class="row"><b>Follow up today</b><span class="chip no">'+d.length+'</span></div>'+d.slice(0,2).map(dueItem).join('')+(rest.length?'<details><summary class="mute">Show '+rest.length+' more</summary>'+rest.map(dueItem).join('')+'</details>':'')+'</div>'}
 var sum=function(a,k){return a.reduce(function(t,x){return t+(Number(x[k])||0)},0)};
-function calc(){var c={};c.spend=sum(S.log,'spend');c.leads=sum(S.log,'leads');c.demos=sum(S.log,'demos');c.revenue=sum(S.clients,'paid');c.costs=sum(S.log,'costs');
-c.paying=S.clients.filter(function(x){return PAY.indexOf(x.stage)>-1});
+var monSel=null;
+function curMon(){return todayISO().slice(0,7)}
+function curM(){return monSel||curMon()}
+function monLabel(m){if(m==='all')return 'All time';return new Date(m+'-01T00:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'})}
+function monthList(){var d={};d[curMon()]=1;S.log.forEach(function(r){if(r.date)d[r.date.slice(0,7)]=1});S.clients.forEach(function(x){if(x.lead)d[x.lead.slice(0,7)]=1});return Object.keys(d).sort().reverse()}
+function monSelect(){var m=curM();return '<span class="monbar"><label for="monsel">Month</label><select id="monsel" aria-label="Month">'+monthList().concat(['all']).map(function(k){return '<option value="'+k+'"'+(k===m?' selected':'')+'>'+monLabel(k)+(k===curMon()?' (this month)':'')+'</option>'}).join('')+'</select></span>'}
+function calc(){var c={},m=curM(),all=m==='all',inM=function(d){return all||(d&&String(d).slice(0,7)===m)};
+var L=S.log.filter(function(r){return inM(r.date)}),cs=S.clients.filter(function(x){return inM(x.lead)||(all&&!x.lead)});
+c.spend=sum(L,'spend');c.leads=sum(L,'leads');c.demos=sum(L,'demos');c.revenue=sum(cs,'paid');c.costs=sum(L,'costs');
+c.paying=cs.filter(function(x){return PAY.indexOf(x.stage)>-1});
 c.n=c.paying.length;c.cpl=c.leads?c.spend/c.leads:0;c.rate=c.leads?c.n/c.leads:0;c.cppc=c.n?c.spend/c.n:0;
 c.profit=c.revenue-c.spend-c.costs;c.roas=c.spend?c.revenue/c.spend:0;c.be=S.price?c.cpl/S.price:0;c.goal=1/S.target;
-c.owed=c.paying.reduce(function(t,x){return t+Math.max(0,(+x.price||0)-(+x.paid||0))},0);
+c.owed=S.clients.filter(function(x){return PAY.indexOf(x.stage)>-1}).reduce(function(t,x){return t+Math.max(0,(+x.price||0)-(+x.paid||0))},0);
 c.demo=S.clients.filter(function(x){return x.stage==='Demo delivered'}).length;c.req=S.clients.filter(function(x){return x.stage==='Requirement discussion'}).length;
 c.care=c.paying.filter(function(x){return x.care}).length;c.uptake=c.n?c.care/c.n:0;return c}
 function monday(d){var t=new Date(d+'T00:00:00Z'),k=(t.getUTCDay()+6)%7;t.setUTCDate(t.getUTCDate()-k);return t.toISOString().slice(0,10)}
 function addDays(d,n){var t=new Date(d+'T00:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)}
 var st=function(l,v){return '<div class="st"><span>'+l+'</span><b>'+v+'</b></div>'};
 function home(){var c=calc(),ok=c.rate>=c.goal,mx=Math.max(c.rate,c.goal)*1.4||1;
-return '<h1>Agency tracker</h1><p class="sub">Sales against ad spend <span id="syncchip" class="chip">'+syncLabel()+'</span></p>'+
-'<div class="card hero"><span class="mute">Profit after ad spend and costs</span><div class="big '+(c.profit>=0?'pos':'neg')+'">'+inr(c.profit)+'</div><span class="mute">'+inr(c.revenue)+' collected, minus '+inr(c.spend+c.costs)+' of ad spend and costs</span></div>'+dueSection()+
+return '<h1>Agency tracker</h1><p class="sub">Sales against ad spend <span id="syncchip" class="chip">'+syncLabel()+'</span> '+monSelect()+'</p>'+
+'<div class="card hero"><span class="mute">Profit after ad spend and costs \u00b7 '+monLabel(curM())+'</span><div class="big '+(c.profit>=0?'pos':'neg')+'">'+inr(c.profit)+'</div><span class="mute">'+inr(c.revenue)+' collected'+(curM()==='all'?'':' from '+monLabel(curM())+' leads')+', minus '+inr(c.spend+c.costs)+' of ad spend and costs</span></div>'+dueSection()+
 '<div class="card"><div class="row"><b>Close rate '+pc(c.rate)+'</b><span class="chip '+(ok?'ok':'no')+'">'+(ok?'On target':'Below target')+'</span></div>'+
 '<div class="bar"><i style="width:'+Math.min(100,c.rate/mx*100)+'%"></i><u style="left:'+Math.min(99,c.goal/mx*100)+'%"></u></div>'+
 '<span class="mute">'+c.n+' of '+c.leads+' leads paid. Goal is 1 in '+S.target+' ('+pc(c.goal)+').</span></div>'+
-'<div class="grid">'+st('Paying clients',c.n)+st('Cost per paying client',inr(c.cppc))+st('Leads',c.leads)+st('Balance to collect',inr(c.owed))+'</div>'+
+'<div class="grid">'+st('Paying clients',c.n)+st('Cost per paying client',inr(c.cppc))+st('Leads',c.leads)+st(curM()==='all'?'Balance to collect':'Balance to collect, all months',inr(c.owed))+'</div>'+
 '<details><summary>More numbers</summary><div class="grid">'+st('Cost per lead',inr(c.cpl))+st('Return on ad spend',c.roas.toFixed(2)+'x')+st('Break-even close rate',pc(c.be))+st('Care plan uptake',pc(c.uptake))+st('Demos sent',c.demos)+st('Demo delivered',c.demo)+st('In discussion',c.req)+'</div></details>'+
 '<details><summary>Settings and backup</summary><div class="card"><div class="two"><div><label>Package price</label><input id="price" type="number" inputmode="decimal" value="'+S.price+'"></div><div><label>Goal: 1 paying client in every</label><input id="tgt" type="number" inputmode="numeric" value="'+S.target+'"></div></div>'+
 '<label>Default follow-up time</label><input id="fut" type="time" value="'+esc(S.fuTime||'11:30')+'"><button class="ghost full" data-a="settings">Save settings</button><button class="ghost full" data-a="export">Show backup text</button><textarea id="bk" rows="4" placeholder="Paste backup text here, then tap Restore"></textarea><button class="ghost full" data-a="import">Restore from backup text</button><button class="ghost full" data-a="reset" id="rs">Clear all data</button></div></details>'+
@@ -294,8 +305,8 @@ return '<h1>Clients</h1><p class="sub">Leads are in the first tab, paying projec
 '<details><summary>Add a client</summary><div class="card"><label>Client or business</label><input id="cn" type="text"><label>Phone (optional)</label><input id="cph" type="tel" inputmode="tel"><div class="two"><div><label>Stage</label><select id="cs">'+STAGES.map(function(s){return '<option>'+s+'</option>'}).join('')+'</select></div><div><label>Lead date</label><input id="cl" type="date" value="'+todayISO()+'"></div><div><label>Price (\u20b9)</label><input id="cp" type="number" inputmode="decimal" value="'+S.price+'"></div><div><label>Paid so far (\u20b9)</label><input id="ca" type="number" inputmode="decimal"></div></div><div id="cadvw" style="display:none"><label>Advance payment date</label><input id="cadv" type="date" value="'+todayISO()+'"></div><label>Notes (optional)</label><textarea id="cnt" rows="2"></textarea><button class="pri full" data-a="addcl">Add client</button></div></details>'+
 filterBar()+'<div id="cllist">'+clientList()+'</div>'}
 var wmet='lp';
-function weekRows(){var d={};S.log.forEach(function(r){d[monday(r.date)]=1});S.clients.forEach(function(x){if(x.lead)d[monday(x.lead)]=1});var t=todayISO();
-return Object.keys(d).sort().map(function(w){var e=addDays(w,6),L=0,sp=0;S.log.forEach(function(r){if(r.date>=w&&r.date<=e){L+=+r.leads||0;sp+=+r.spend||0}});
+function weekRows(){var m=curM();var d={};S.log.forEach(function(r){d[monday(r.date)]=1});S.clients.forEach(function(x){if(x.lead)d[monday(x.lead)]=1});var t=todayISO();
+return Object.keys(d).sort().filter(function(w){return m==='all'||(addDays(w,6)>=m+'-01'&&w<=m+'-31')}).map(function(w){var e=addDays(w,6),L=0,sp=0;S.log.forEach(function(r){if(r.date>=w&&r.date<=e){L+=+r.leads||0;sp+=+r.spend||0}});
 var n=S.clients.filter(function(x){return PAY.indexOf(x.stage)>-1&&x.lead&&x.lead>=w&&x.lead<=e}).length;return{w:w,e:e,L:L,sp:sp,n:n,mat:t>=addDays(e,14)}})}
 function wkChart(R){R=R.slice(-12);var m=wmet,goal=1/Math.max(1,S.target),cr=function(r){return r.L?r.n/r.L:0},cpc=function(r){return r.n?r.sp/r.n:0};
 var mx=m==='lp'?Math.max.apply(null,R.map(function(r){return Math.max(r.L,r.n)}).concat([1])):m==='cr'?Math.max.apply(null,R.map(cr).concat([goal]))*1.12:Math.max.apply(null,R.map(cpc).concat([1]))*1.05;
@@ -305,12 +316,12 @@ var cols=R.map(function(r){var bs=m==='lp'?bar(r.L,r.L,'',r)+bar(r.n,r.n,'b2',r)
 return '<div class="bc"><div class="bw">'+bs+'</div><div class="bx">'+fd(r.w)+'</div></div>'}).join('');
 var chips=[['lp','Leads and paying'],['cr','Close rate'],['cpc','Cost per paying client']].map(function(k){return '<button class="fc'+(wmet===k[0]?' on':'')+'" data-a="wmet" data-v="'+k[0]+'">'+k[1]+'</button>'}).join('');
 var leg=(m==='lp'?'<span><i class="sw"></i>Leads</span><span><i class="sw b2"></i>Paying clients</span>':m==='cr'?'<span><i class="sw"></i>Close rate</span><span><i class="sw gl"></i>Goal 1 in '+Math.max(1,S.target)+'</span>':'<span><i class="sw"></i>Ad spend per paying client</span>')+'<span><i class="sw im"></i>Still maturing</span>';
-return '<div class="card wkchart"><div class="row"><b>Weekly trend</b><span class="mute">Last '+R.length+' week'+(R.length>1?'s':'')+'</span></div><div class="chips" style="margin-top:8px">'+chips+'</div>'+
+return '<div class="card wkchart"><div class="row"><b>Weekly trend</b><span class="mute">'+(curM()==='all'?'Last '+R.length+' week'+(R.length>1?'s':''):R.length+' week'+(R.length>1?'s':'')+' in '+monLabel(curM()))+'</span></div><div class="chips" style="margin-top:8px">'+chips+'</div>'+
 '<div class="scr"><div class="plot">'+(m==='cr'?'<div class="goal" style="--g:'+(goal/mx).toFixed(4)+'"></div>':'')+cols+'</div></div><div class="leg">'+leg+'</div></div>'}
 function weeks(){var R=weekRows(),nl=S.clients.filter(function(x){return PAY.indexOf(x.stage)>-1&&!x.lead}).length;
-return '<h1>Weekly batches</h1><p class="sub">Close rate by the week leads arrived. Weeks starting Monday.</p>'+
+return '<h1>Weekly batches</h1><p class="sub">Close rate by the week leads arrived. Weeks starting Monday.<br><span style="display:inline-block;margin-top:8px">'+monSelect()+'</span></p>'+
 (R.length?wkChart(R)+R.map(function(r){
-return '<div class="card"><div class="row"><b>'+fd(r.w)+' to '+fd(r.e)+'</b><span class="chip '+(r.mat?'ok':'')+'">'+(r.mat?'Matured':'Still maturing')+'</span></div><div class="grid" style="margin-top:10px">'+st('Leads',r.L)+st('Paying clients',r.n)+st('Close rate',r.L?pc(r.n/r.L):'-')+st('Cost per paying client',r.n?inr(r.sp/r.n):'-')+'</div></div>'}).join(''):'<div class="empty">Add log entries to see weekly results.</div>')+
+return '<div class="card"><div class="row"><b>'+fd(r.w)+' to '+fd(r.e)+'</b><span class="chip '+(r.mat?'ok':'')+'">'+(r.mat?'Matured':'Still maturing')+'</span></div><div class="grid" style="margin-top:10px">'+st('Leads',r.L)+st('Paying clients',r.n)+st('Close rate',r.L?pc(r.n/r.L):'-')+st('Cost per paying client',r.n?inr(r.sp/r.n):'-')+'</div></div>'}).join(''):'<div class="empty">'+(curM()==='all'?'Add log entries to see weekly results.':'No weeks with data in '+monLabel(curM())+'.')+'</div>')+
 (nl?'<p class="mute">'+nl+' paying client'+(nl>1?'s have':' has')+' no lead date yet, so they are not counted in any week. Add the dates on the Clients tab.</p>':'')}
 var pdsort='bal';
 function pending(){var all=S.clients.filter(function(x){return PAY.indexOf(x.stage)>-1}),pr=function(x){return+x.price||0},pd=function(x){return+x.paid||0},tdy=todayISO();
@@ -366,7 +377,7 @@ fbc={config:fcfg,key:ky};try{localStorage.setItem(FB,JSON.stringify(fbc))}catch(
 else if(a==='syncoff'){if(ref)ref.off();ref=null;fbc=null;ready=false;try{localStorage.removeItem(FB)}catch(x){}setSync('off');render();return}
 else if(a==='reset'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to clear everything';return}S={price:2999,target:15,log:[],clients:[]}}
 save();render()});
-document.addEventListener('change',function(e){if(e.target.id==='cs'){var aw=document.getElementById('cadvw');if(aw)aw.style.display=e.target.value==='Advance paid'?'':'none';return}var c=e.target.dataset&&e.target.dataset.c;if(!c)return;var x=S.clients.filter(function(k){return k.id===e.target.dataset.id})[0];if(!x)return;
+document.addEventListener('change',function(e){if(e.target.id==='monsel'){monSel=e.target.value===curMon()?null:e.target.value;render();return}if(e.target.id==='cs'){var aw=document.getElementById('cadvw');if(aw)aw.style.display=e.target.value==='Advance paid'?'':'none';return}var c=e.target.dataset&&e.target.dataset.c;if(!c)return;var x=S.clients.filter(function(k){return k.id===e.target.dataset.id})[0];if(!x)return;
 x[c]=c==='care'?e.target.checked:(c==='price'||c==='paid')?(+e.target.value||0):e.target.value;if(c==='stage'){plan(x,todayISO());if(x.stage==='Advance paid'&&!x.adv)x.adv=todayISO()}save();render()});
 document.addEventListener('input',function(e){if(e.target.id==='cq'){cq=e.target.value;var l=document.getElementById('cllist');if(l)l.innerHTML=clientList()}});
 mig();render();connect();initNative();
