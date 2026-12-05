@@ -185,8 +185,9 @@ try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){S=null}
 if(!S||!S.log||!S.clients)S=seed();
 var NAT=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform()),LN=NAT&&Capacitor.Plugins&&Capacitor.Plugins.LocalNotifications,REM='agency-tracker-rem';
 function remOn(){try{return localStorage.getItem(REM)==='1'}catch(e){return false}}
+async function ensureChannel(){try{await LN.createChannel({id:'followups',name:'Follow-ups',description:'Lead follow-up reminders',importance:5,visibility:1,vibration:true})}catch(e){}}
 async function schedule(){if(!LN||!remOn())return;
-try{var pend=await LN.getPending();if(pend.notifications.length)await LN.cancel({notifications:pend.notifications.map(function(n){return{id:n.id}})});
+try{await ensureChannel();var pend=await LN.getPending(),old=pend.notifications.filter(function(n){return n.id!==9999});if(old.length)await LN.cancel({notifications:old.map(function(n){return{id:n.id}})});
 var now=new Date(),items=[],i=1;
 S.clients.forEach(function(x){var o=OFF[x.stage];if(!o||!x.next)return;var t=x.time||S.fuTime||'11:30',p=t.split(':'),at=new Date(x.next+'T'+t+':00');
 if(!(at>now)){at=new Date(now.getFullYear(),now.getMonth(),now.getDate(),+p[0],+p[1]);if(!(at>now))at.setDate(at.getDate()+1)}
@@ -194,12 +195,17 @@ items.push({id:i++,title:'Follow up: '+x.name,body:x.stage+', touch '+((x.touche
 if(items.length)await LN.schedule({notifications:items})}catch(e){}}
 async function enableReminders(){if(!LN)return 'Phone reminders work only in the Android app.';
 try{var p=await LN.requestPermissions();if(p.display!=='granted')return 'Notifications are blocked. Allow them for this app in Android settings.';
-await LN.createChannel({id:'followups',name:'Follow-ups',description:'Lead follow-up reminders',importance:5,visibility:1,vibration:true});
+await ensureChannel();
 try{var ex=await LN.checkExactNotificationSetting();if(ex.exact_alarm!=='granted')await LN.changeExactNotificationSetting()}catch(e){}
 try{localStorage.setItem(REM,'1')}catch(e){}await schedule();return 'Reminders are on.'}catch(e){return 'Could not turn on reminders.'}}
 async function testReminder(){if(!LN)return 'Phone reminders work only in the Android app.';
-try{await LN.schedule({notifications:[{id:9999,title:'Test reminder',body:'Follow-up reminders are working.',schedule:{at:new Date(Date.now()+10000),allowWhileIdle:true},channelId:'followups'}]});return 'Test sent. Close the app and wait 10 seconds.'}catch(e){return 'Could not send a test. Turn on reminders first.'}}
-function initNative(){if(!LN)return;try{LN.addListener('localNotificationActionPerformed',function(){tab='home';render()})}catch(e){}schedule();document.addEventListener('visibilitychange',function(){if(!document.hidden)schedule()})}
+try{var p=await LN.checkPermissions();if(p.display!=='granted'){p=await LN.requestPermissions();if(p.display!=='granted')return 'Notifications are blocked. Open Android Settings, Apps, Agency Tracker, Notifications and allow them.'}
+await ensureChannel();await LN.schedule({notifications:[{id:9999,title:'Test reminder',body:'Follow-up reminders are working.',schedule:{at:new Date(Date.now()+10000),allowWhileIdle:true},channelId:'followups'}]});return 'Test scheduled. Close the app and wait 10 seconds.'}catch(e){return 'Could not send a test: '+(e&&e.message?e.message:'unknown error')}}
+async function reminderStatus(){if(!LN)return 'Phone reminders work only in the Android app.';
+try{var p=await LN.checkPermissions(),ex={exact_alarm:'unknown'};try{ex=await LN.checkExactNotificationSetting()}catch(e){}
+var pend=await LN.getPending(),n=pend.notifications.filter(function(k){return k.id!==9999}).length,nx=pend.notifications.map(function(k){return k.schedule&&k.schedule.at?new Date(k.schedule.at):null}).filter(Boolean).sort(function(a,b){return a-b})[0];
+return ['Reminders switch: '+(remOn()?'on':'off'),'Notifications: '+(p.display==='granted'?'allowed':'BLOCKED, allow them in Android settings'),'Exact alarms: '+(ex.exact_alarm==='granted'?'allowed':ex.exact_alarm==='unknown'?'unknown':'NOT allowed, reminders may arrive late. Turn on reminders and allow Alarms & reminders'),'Scheduled reminders: '+n+(nx?' (next: '+nx.toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})+')':'')].join('. ')+'.'}catch(e){return 'Could not read status: '+(e&&e.message?e.message:'unknown error')}}
+function initNative(){if(!LN)return;try{var ASK='agency-tracker-rem-asked';if(!remOn()&&!localStorage.getItem(ASK)){localStorage.setItem(ASK,'1');enableReminders()}}catch(e){}try{LN.addListener('localNotificationActionPerformed',function(){tab='home';render()})}catch(e){}schedule();document.addEventListener('visibilitychange',function(){if(!document.hidden)schedule()})}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}push();try{schedule()}catch(e){}}
 var FB='agency-tracker-fb',fbc=null,ref=null,syncState='off',ready=false,wt=null;
 try{fbc=JSON.parse(localStorage.getItem(FB))}catch(e){fbc=null}
@@ -263,7 +269,7 @@ return '<h1>Agency tracker</h1><p class="sub">Sales against ad spend <span id="s
 '<details><summary>More numbers</summary><div class="grid">'+st('Cost per lead',inr(c.cpl))+st('Return on ad spend',c.roas.toFixed(2)+'x')+st('Break-even close rate',pc(c.be))+st('Care plan uptake',pc(c.uptake))+st('Demos sent',c.demos)+st('Demo delivered',c.demo)+st('In discussion',c.req)+'</div></details>'+
 '<details><summary>Settings and backup</summary><div class="card"><div class="two"><div><label>Package price</label><input id="price" type="number" inputmode="decimal" value="'+S.price+'"></div><div><label>Goal: 1 paying client in every</label><input id="tgt" type="number" inputmode="numeric" value="'+S.target+'"></div></div>'+
 '<label>Default follow-up time</label><input id="fut" type="time" value="'+esc(S.fuTime||'11:30')+'"><button class="ghost full" data-a="settings">Save settings</button><button class="ghost full" data-a="export">Show backup text</button><textarea id="bk" rows="4" placeholder="Paste backup text here, then tap Restore"></textarea><button class="ghost full" data-a="import">Restore from backup text</button><button class="ghost full" data-a="reset" id="rs">Clear all data</button></div></details>'+
-'<details><summary>Phone reminders</summary><div class="card">'+(NAT?'<p class="mute" style="margin-top:0">Get a notification on your phone at each lead\u2019s follow-up time, even when the app is closed. '+(remOn()?'Reminders are on.':'Reminders are off.')+'</p><button class="pri full" data-a="remon">Turn on reminders</button><button class="ghost full" data-a="remtest">Send a test in 10 seconds</button><p id="remmsg" class="mute"></p><p class="mute">If reminders arrive late, set this app to No restrictions in your phone\u2019s battery settings and allow auto-start.</p>':'<p class="mute" style="margin:0">Install the Android app to get follow-up notifications on your phone.</p>')+'</div></details>'+
+'<details><summary>Phone reminders</summary><div class="card">'+(NAT?'<p class="mute" style="margin-top:0">Get a notification on your phone at each lead\u2019s follow-up time, even when the app is closed. '+(remOn()?'Reminders are on.':'Reminders are off.')+'</p><button class="pri full" data-a="remon">Turn on reminders</button><button class="ghost full" data-a="remtest">Send a test in 10 seconds</button><button class="ghost full" data-a="remstat">Check reminder status</button><p id="remmsg" class="mute"></p><p class="mute">If reminders arrive late, set this app to No restrictions in your phone\u2019s battery settings and allow auto-start.</p>':'<p class="mute" style="margin:0">Install the Android app to get follow-up notifications on your phone.</p>')+'</div></details>'+
 '<details><summary>Sync across devices</summary><div class="card"><p class="mute" style="margin-top:0">Uses your own free Firebase Realtime Database. Use the same config and sync key on every device. The newest change wins.</p>'+
 '<label>Firebase config (paste the firebaseConfig object)</label><textarea id="fbcfg" rows="5" placeholder="{ apiKey: ..., databaseURL: ..., projectId: ... }"></textarea>'+
 '<label>Sync key (long and private, acts as your password)</label><input id="fbkey" type="text" autocomplete="off" value="'+esc(fbc&&fbc.key||'')+'"><button class="ghost full" data-a="syncgen">Make a random key</button>'+
@@ -359,6 +365,7 @@ else if(a==='settings'){S.price=+v('price')||S.price;S.target=Math.max(1,+v('tgt
 else if(a==='export'){save();render();document.querySelector('details').open=true;document.getElementById('bk').value=JSON.stringify(S);return}
 else if(a==='import'){try{var o=JSON.parse(v('bk'));if(o&&o.log&&o.clients){S=o}}catch(x){return}}
 else if(a==='remon'){enableReminders().then(function(m){var e=document.getElementById('remmsg');if(e)e.textContent=m;if(m==='Reminders are on.')setTimeout(render,1200)});return}
+else if(a==='remstat'){reminderStatus().then(function(m){var e=document.getElementById('remmsg');if(e)e.textContent=m});return}
 else if(a==='remtest'){testReminder().then(function(m){var e=document.getElementById('remmsg');if(e)e.textContent=m});return}
 else if(a==='cfilter'){cf=b.dataset.v;render();return}
 else if(a==='psort'){psort=b.dataset.v;try{localStorage.setItem('agency-tracker-psort',psort)}catch(x){}render();return}
