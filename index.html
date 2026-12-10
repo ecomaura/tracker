@@ -235,7 +235,7 @@ try{j=j.replace(/([{,]\s*)([A-Za-z_]\w*)\s*:/g,'$1"$2":').replace(/'/g,'"').repl
 function connect(){ready=false;ref=null;if(!fbc||!fbc.config||!fbc.key||!window.firebase){setSync('off');return}
 try{var app=firebase.apps.length?firebase.app():firebase.initializeApp(fbc.config);ref=firebase.database(app).ref('agencyTracker/'+fbc.key);setSync('connecting');
 ref.on('value',function(snap){var val=snap.val();
-if(val){var n={price:+val.price||2999,target:+val.target||15,log:val.log||[],clients:val.clients||[],fuTime:val.fuTime||'',dd:val.dd||0};
+if(val){var n={};for(var kk in val)n[kk]=val[kk];n.price=+val.price||2999;n.target=+val.target||15;n.log=val.log||[];n.clients=val.clients||[];n.fuTime=val.fuTime||'';n.dd=val.dd||0;n.tasks=val.tasks||[];if(!S.tasks)S.tasks=[];
 if(norm(n)!==norm(S)){try{if(!ready&&(S.log.length||S.clients.length))localStorage.setItem(KEY+'-before-sync',JSON.stringify(S))}catch(e){}S=n;mig();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}render()}
 ready=true;setSync('synced')}else{ready=true;push()}},function(){setSync('error')})}catch(e){setSync('error')}}
 function push(){if(!ref||!ready)return;clearTimeout(wt);wt=setTimeout(function(){setSync('connecting');ref.set(S).then(function(){setSync('synced')}).catch(function(){setSync('error')})},400)}
